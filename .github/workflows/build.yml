@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "0.9.4"
+      - "feat/lobby-settings-chat-controls"
 
 jobs:
   build:

@@ -574,10 +574,12 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			case 2: return "Small Army";
 			case 3: return "3 Engineers";
 			case 4: return "3 Engineers (No Command Center)";
+			case 100: return "Flying Fortress";
+			case 101: return "Support Hovertank";
 			case 102: return "Experimental Spider";
+			case 103: return "Modular Spider";
 			default:
-				// The official client resolves 100+ labels from its locally loaded custom-unit
-				// metadata and localization. Rukkit does not have that client-side registry.
+				// Keep a generic label for custom starting-unit IDs outside the confirmed vanilla set.
 				return id >= 100 ? "Custom (#" + id + ")" : "Unknown (#" + id + ")";
 		}
 	}
