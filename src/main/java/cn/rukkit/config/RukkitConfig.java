@@ -16,8 +16,8 @@ import java.util.Map;
 public class RukkitConfig extends BaseConfig
 {
 	public String serverUser = "RUKKIT";
-	public String welcomeMsg = "Welcome to Rukkit server, {playerName}!";
-	public String serverMotd = "My Rukkit server";
+	public String welcomeMsg = "Welcome {playerName} to: {serverName}\n{serverMotd}";
+	public String serverMotd = "Auto Server - Autostart when 4+ players join";
 	public int serverPort = 5123;
 	public int maxPlayer = 10;
 	public int maxRoom = 5;
@@ -200,7 +200,10 @@ public class RukkitConfig extends BaseConfig
 		setNotificationDefault("rukkit.afk.start", "AFK timer started.\n'{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.warning", "'{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.cancelled", "AFK Countdown stopped");
-		setNotificationDefault("rukkit.afk.transferred", "'{adminName}' is AFK, control switched to: '{newAdminName}'");
+		setNotificationDefault("rukkit.afk.transferred", "'{adminName}' is afk, control switched to: '{newAdminName}'");
+		if ("'{adminName}' is AFK, control switched to: '{newAdminName}'".equals(notifications.get("rukkit.afk.transferred"))) {
+			notifications.put("rukkit.afk.transferred", "'{adminName}' is afk, control switched to: '{newAdminName}'");
+		}
 		if (notifications.get("rukkit.afk.start") != null && notifications.get("rukkit.afk.start").contains("perform an admin action")) {
 			notifications.put("rukkit.afk.start", "AFK timer started.\n'{adminName}' has {seconds} seconds to send any chat message");
 		}
