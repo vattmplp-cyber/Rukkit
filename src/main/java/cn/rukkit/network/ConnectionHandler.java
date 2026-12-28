@@ -209,6 +209,8 @@ public class ConnectionHandler extends ChannelInboundHandlerAdapter {
 				}
 				conn.sendServerMessage(Rukkit.getConfig().welcomeMsg
 						.replace("{playerName}", playerName)
+						.replace("{serverName}", Rukkit.getConfig().serverUser)
+						.replace("{serverMotd}", Rukkit.getConfig().serverMotd)
 						.replace("{simpleUUID}", uuid.substring(0, 7))
 						.replace("{packageName}", packageName)
 						.replace("{versionCode}", String.valueOf(gameVersionCode)));
