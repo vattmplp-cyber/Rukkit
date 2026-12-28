@@ -576,6 +576,31 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 	}
 
+	class ShareCallback implements ChatCommandListener {
+		@Override
+		public boolean onSend(RoomConnection con, String[] args) {
+			if (con.currectRoom.isGaming() || args.length < 1) {
+				// Do nothing.
+			} else {
+				RoomConnectionManager ChannelGroups = con.currectRoom.connectionManager;
+				switch (args[0]) {
+					case "on":
+						con.player.isSharingControl = true;
+						ChannelGroups.broadcastServerMessage(con.player.name + "stopped Shared control!");
+						break;
+					case "off":
+						con.player.isSharingControl = false;
+						ChannelGroups.broadcastServerMessage(con.player.name + "started Shared control.");
+						break;
+					default:
+						con.player.isSharingControl = false;
+						ChannelGroups.broadcastServerMessage(con.player.name + "started Shared control!");
+				}
+			}
+			return false;
+		}
+	}
+
 	class SharedControlCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
