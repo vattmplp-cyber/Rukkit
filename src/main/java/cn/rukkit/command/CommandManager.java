@@ -29,11 +29,18 @@ public class CommandManager
     private final List<Consumer<RoomConnection>> adminActivityListeners = new CopyOnWriteArrayList<>();
     
     public void registerCommand(ChatCommand cmd) {
+        if (cmd == null || cmd.cmd == null || cmd.cmd.trim().isEmpty()) {
+            log.warn("Ignoring chat command with an empty name.");
+            return;
+        }
+
+        String commandName = normalizeChatCommandName(cmd.cmd);
+        cmd.cmd = commandName;
         log.debug(String.format("Registering Command '%s' from plugin '%s'...",cmd.cmd,cmd.getFromPlugin().config.name));
-        if (fetchCommand(cmd.cmd) != null) {
-            log.warn(String.format("Command '%s' had already registered.",cmd.cmd));
+        if (fetchCommand(commandName) != null) {
+            log.warn(String.format("Command '%s' had already registered.",commandName));
         } else {
-            loadedCommand.put(cmd.cmd, cmd);
+            loadedCommand.put(commandName, cmd);
         }
     }
 
@@ -65,7 +72,9 @@ public class CommandManager
     }
 
     public void executeChatCommand(RoomConnection connection, String cmd) {
-        String[] cmds = cmd.split("\\s+", 2);
+        if (connection == null || connection.player == null || cmd == null || cmd.trim().isEmpty()) return;
+
+        String[] cmds = cmd.trim().split("\\s+", 2);
         ChatCommand cmdObj = fetchCommand(cmds[0]);
         if (cmdObj == null) {
             connection.sendServerMessage(LangUtil.getString("chat.invalidCommand"));
@@ -74,11 +83,16 @@ public class CommandManager
         if (connection.player == null) return;
 
         boolean isAdmin = connection.player.isAdmin;
-        Boolean allowed = isAdmin
+        Boolean configuredPermission = isAdmin
                 ? Rukkit.getConfig().adminPermissions.get(cmdObj.cmd)
                 : Rukkit.getConfig().playerPermissions.get(cmdObj.cmd);
 
-        if (allowed == null) allowed = cmdObj.adminRequired ? isAdmin : true;
+        // adminRequired is a security boundary: only admins may execute the command.
+        // A stale/default false entry in adminPermissions must not block the server admin
+        // from using admin-only lobby controls (or accidentally grant them to a non-admin).
+        boolean allowed = cmdObj.adminRequired
+                ? isAdmin
+                : configuredPermission == null || configuredPermission;
         if (!allowed) {
             log.debug("Permission denied: command={}, player={}, admin={}", cmdObj.cmd, connection.player.name, isAdmin);
             connection.sendServerMessage(LangUtil.getString("chat.privDenied"));
@@ -88,8 +102,8 @@ public class CommandManager
 
         boolean result;
         log.trace("cmd is:" + cmds[0]);
-        if (cmds.length > 1 && cmdObj.args > 0) {
-            String[] args = cmds[1].split(" ", cmdObj.args);
+        if (cmds.length > 1 && cmdObj.args > 0 && !cmds[1].trim().isEmpty()) {
+            String[] args = cmds[1].trim().split("\\s+", cmdObj.args);
             result = cmdObj.getListener().onSend(connection,args);
         } else {
             result = cmdObj.getListener().onSend(connection,new String[0]);
@@ -175,7 +189,14 @@ public class CommandManager
         return tokens;
     }
 
-    public ChatCommand fetchCommand(String cmd){ return loadedCommand.getOrDefault(cmd, null); }
+    private String normalizeChatCommandName(String cmd) {
+        return cmd == null ? "" : cmd.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public ChatCommand fetchCommand(String cmd) {
+        if (cmd == null) return null;
+        return loadedCommand.get(normalizeChatCommandName(cmd));
+    }
     public ServerCommand fetchServerCommand(String cmd) { return loadedServerCommand.getOrDefault(cmd, null); }
     public HashMap<String, ChatCommand> getLoadedCommand() { return loadedCommand; }
     public HashMap<String, ServerCommand> getLoadedServerCommand() { return loadedServerCommand; }
