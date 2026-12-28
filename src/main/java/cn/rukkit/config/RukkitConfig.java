@@ -197,7 +197,7 @@ public class RukkitConfig extends BaseConfig
 		setNotificationDefault("rukkit.gameFull", "Game is full!");
 		setNotificationDefault("rukkit.gameStarted", "Started game on server: {serverName}");
 		setNotificationDefault("rukkit.gameStarting", "Game Starting {seconds}...");
-		setNotificationDefault("rukkit.afk.start", "AFK timer started.\n'{adminName}' has {seconds} seconds to send any chat message");
+		setNotificationDefault("rukkit.afk.start", "[{requesterName}] AFK timer started, '{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.warning", "'{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.cancelled", "AFK Countdown stopped");
 		setNotificationDefault("rukkit.afk.transferred", "'{adminName}' is afk, control switched to: '{newAdminName}'");
