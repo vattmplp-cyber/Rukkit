@@ -189,6 +189,15 @@ public class RukkitConfig extends BaseConfig
 		if (officialMapMinPlayers < 1) officialMapMinPlayers = 4;
 		if (officialMapMaxPlayers < officialMapMinPlayers) officialMapMaxPlayers = officialMapMinPlayers;
 		if (officialMapMaxPlayers > maxPlayer) officialMapMaxPlayers = maxPlayer;
+		// Migrate only the previous built-in/example welcome strings; preserve operator custom text.
+		if ("Welcome to Rukkit server, {playerName}!".equals(welcomeMsg)
+				|| "Welcome to Auto Server, {playerName}!".equals(welcomeMsg)) {
+			welcomeMsg = "Welcome {playerName} to: {serverName}\\n{serverMotd}";
+		}
+		if ("My Rukkit server".equals(serverMotd)
+				|| "Auto Server 4+ [CA-MB]".equals(serverMotd)) {
+			serverMotd = "Auto Server - Autostart when 4+ players join";
+		}
 		if (notifications == null) notifications = new LinkedHashMap<>();
 		setNotificationDefault("rukkit.playerJoin", "Player {playerName} joined the server!");
 		setNotificationDefault("rukkit.playerLeft", "Player {playerName} left the server({reason})!");
