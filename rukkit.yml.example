@@ -41,6 +41,7 @@ playerPermissions:
   startingunits: false
   income: false
   share: true
+  sharedcontrol: false
   credits: false
   start: false
   sync: false
@@ -62,7 +63,7 @@ adminPermissions:
   map: true
   cmaps: false
   cmap: true
-  kick: false
+  kick: true
   team: true
   self_team: true
   move: true
@@ -70,8 +71,9 @@ adminPermissions:
   qc: true
   fog: true
   nukes: true
-  startingunits: false
-  income: false
+  startingunits: true
+  income: true
+  sharedcontrol: true
   share: false
   credits: true
   start: true
