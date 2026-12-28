@@ -105,6 +105,7 @@ public class RukkitConfig extends BaseConfig
 		m.put("startingunits", false);
 		m.put("income", false);
 		m.put("share", true);
+		m.put("sharedcontrol", false);
 		m.put("credits", false);
 		m.put("start", false);
 		m.put("sync", false);
@@ -137,9 +138,10 @@ public class RukkitConfig extends BaseConfig
 		m.put("state", false);
 		m.put("version", false);
 		m.put("cmaps", false);
-		m.put("kick", false);
-		m.put("startingunits", false);
-		m.put("income", false);
+		m.put("kick", true);
+		m.put("startingunits", true);
+		m.put("income", true);
+		m.put("sharedcontrol", true);
 		m.put("share", false);
 		return m;
 	}
