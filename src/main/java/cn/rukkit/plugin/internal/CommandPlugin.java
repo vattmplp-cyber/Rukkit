@@ -110,18 +110,29 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	public class KickCallBack implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			// TODO: Implement this method
-			if (con.player.isAdmin && args.length > 1 || !con.currectRoom.isGaming()) {
-				int id = Integer.parseInt(args[1]);
-				NetworkPlayer player = con.currectRoom.playerManager.get(id);
-				try {
-					player.isNull();
-					player.getConnection().kick(LangUtil.getString("chat.kicked"));
-				} catch (ArrayIndexOutOfBoundsException e) {
-					con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
-				}
+			if (con == null || con.player == null || con.currectRoom == null || !con.player.isAdmin) {
+				return false;
 			}
-			return true;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .kick <player slot>");
+				return false;
+			}
+
+			Integer slot = parseBoundedInteger(args, 1, con.currectRoom.playerManager.getMaxPlayer());
+			if (slot == null) {
+				con.sendServerMessage("Usage: .kick <player slot>");
+				return false;
+			}
+
+			// The game client sends a 1-based slot; PlayerManager uses zero-based indexes.
+			NetworkPlayer target = con.currectRoom.playerManager.get(slot - 1);
+			if (target == null || target.isEmpty || target.getConnection() == null) {
+				con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+				return false;
+			}
+
+			target.getConnection().kick(LangUtil.getString("chat.kicked"));
+			return false;
 		}
 	}
 
@@ -330,9 +341,18 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class QcCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (args.length <= 0) return false;
-			getLogger().info("Player {} issued command: {}", con.player.name, args[0]);
-			Rukkit.getCommandManager().executeChatCommand(con, args[0].substring(1));
+			if (con == null || con.player == null || args == null || args.length == 0 || args[0] == null) {
+				return false;
+			}
+
+			String nestedCommand = args[0].trim();
+			if (nestedCommand.length() < 2 || nestedCommand.charAt(0) != '-') {
+				con.sendServerMessage("Usage: -qc -<command> [arguments]");
+				return false;
+			}
+
+			getLogger().info("Player {} issued command: {}", con.player.name, nestedCommand);
+			Rukkit.getCommandManager().executeChatCommand(con, nestedCommand.substring(1));
 			return false;
 		}
 	}
@@ -562,10 +582,11 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			NetworkRoom room = con.currectRoom;
 			if (room.isGaming() || !con.player.isAdmin) return false;
 
-			// The base game's starting-unit selector is a small integer setting.
-			Integer value = parseBoundedInteger(args, 0, 10);
-			if (value == null) {
-				con.sendServerMessage("Usage: .startingunits <0-10>");
+			// The unmodified client uses built-in IDs 1-4 and custom IDs starting at 100.
+			// The custom-ID range is generated from each client's loaded custom unit options.
+			Integer value = parseBoundedInteger(args, 1, Integer.MAX_VALUE);
+			if (value == null || (value > 4 && value < 100)) {
+				con.sendServerMessage("Usage: .startingunits <1-4|100+>");
 				return false;
 			}
 
