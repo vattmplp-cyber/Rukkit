@@ -40,6 +40,9 @@ public class PlayerManager
 		for(int i=0;i<players.length;i++){
 			if (players[i] == null || players[i].isEmpty) {
 				p.playerIndex = i;
+				if (Rukkit.getConfig().maxTeams == 2) {
+					p.team = i % 2;
+				}
 				players[i] = p;
 				return i;
 			}
@@ -92,6 +95,44 @@ public class PlayerManager
 	 * With maxTeams=2, team 0 uses player slots 1,3,5,... and team 1 uses
 	 * player slots 2,4,6,... (one-based slot numbers).
 	 */
+	/**
+	 * Applies an ally-team request while enforcing spawn-side locking for 2-team rooms.
+	 * For maxTeams == 2, the actual spawn slot is authoritative: even slots are
+	 * Side A (team 0), odd slots are Side B (team 1). Larger team counts retain
+	 * selectable teams, but reject IDs outside the configured range.
+	 */
+	public synchronized boolean setPlayerTeam(NetworkPlayer player, int requestedTeam) {
+		if (player == null || player.isEmpty) return false;
+		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+		int slot = getIndex(player);
+		if (slot < 0) slot = player.playerIndex;
+		if (slot < 0 || slot >= players.length) return false;
+
+		player.playerIndex = slot;
+		if (maxTeams == 2) {
+			player.team = slot % 2;
+			return true;
+		}
+		if (requestedTeam < 0 || requestedTeam >= maxTeams) return false;
+		player.team = requestedTeam;
+		return true;
+	}
+
+	/**
+	 * Repairs any stale/external team values before the authoritative roster
+	 * is sent to clients. This is intentionally limited to 2-team rooms.
+	 */
+	public synchronized void enforceSpawnTeams() {
+		if (Rukkit.getConfig().maxTeams != 2) return;
+		for (int i = 0; i < players.length; i++) {
+			NetworkPlayer player = players[i];
+			if (player != null) {
+				player.playerIndex = i;
+				player.team = i % 2;
+			}
+		}
+	}
+
 	public synchronized int findFreeSpawnForTeam(int team) {
 		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
 		if (team < 0 || team >= maxTeams) return -1;
@@ -257,7 +298,13 @@ public class PlayerManager
 	* set player in a index
 	*/
 	public synchronized void set(int index, NetworkPlayer p){
-		players[index] =  p;
+		players[index] = p;
+		if (p != null) {
+			p.playerIndex = index;
+			if (Rukkit.getConfig().maxTeams == 2) {
+				p.team = index % 2;
+			}
+		}
 	}
 	
 	/**

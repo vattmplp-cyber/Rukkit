@@ -261,89 +261,121 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 
 	// TODO: -move && -self-move 操作
-	class MoveCallback implements ChatCommandListener {
+	 class MoveCallback implements ChatCommandListener {
 		private int type;
 		public MoveCallback(int type) {
 			this.type = type;
 		}
+
 		@Override
 		public boolean onSend(RoomConnection con, String[] cmd) {
+			if (con == null || con.player == null || con.currectRoom == null || cmd == null) {
+				return false;
+			}
+
+			PlayerManager playerGroup = con.currectRoom.playerManager;
+			int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+			boolean changed = false;
+
 			switch (type) {
-					//move
+				// Move another player (admin only).
 				case 0:
 					if (!con.player.isAdmin || con.currectRoom.isGaming() || cmd.length < 2) {
-						// Do nothing.
-					} else {
-						PlayerManager playerGroup = con.currectRoom.playerManager;
-						NetworkPlayer fromPlayer = playerGroup.get(Integer.parseInt(cmd[0]) - 1);
-						NetworkPlayer targetPlayer = playerGroup.get(Integer.parseInt(cmd[1]) - 1);
+						break;
+					}
+					try {
+						int fromSlot = Integer.parseInt(cmd[0]) - 1;
+						int toSlot = Integer.parseInt(cmd[1]) - 1;
+						NetworkPlayer fromPlayer = playerGroup.get(fromSlot);
+						NetworkPlayer targetPlayer = playerGroup.get(toSlot);
+						if (fromPlayer == null || fromPlayer.isEmpty || targetPlayer == null
+								|| toSlot < 0 || toSlot >= playerGroup.getMaxPlayer()) {
+							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+							break;
+						}
+
 						if (cmd.length == 3) {
-							int team = Integer.parseInt(cmd[2]);
-							if (team == -1 || team == -2)
-							{
-								if (targetPlayer.playerIndex % 2 == 1) {
-									fromPlayer.team = 1;
-								} else {
-									fromPlayer.team = 0;
-								}
+							int requestedTeam = Integer.parseInt(cmd[2]);
+							if (maxTeams == 2) {
+								fromPlayer.team = Math.floorMod(toSlot, 2);
+							} else if (requestedTeam == -1 || requestedTeam == -2) {
+								fromPlayer.team = Math.floorMod(toSlot, maxTeams);
+							} else if (requestedTeam >= 0 && requestedTeam < maxTeams) {
+								fromPlayer.team = requestedTeam;
 							} else {
-								fromPlayer.team = team;
+								con.sendServerMessage("Invalid ally team.");
+								break;
 							}
 						}
-						try {
-							if (fromPlayer.movePlayer(Integer.parseInt(cmd[1]) - 1)) {
+
+						if (fromPlayer.movePlayer(toSlot)) {
+							changed = true;
+							con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
+						} else {
+							int fromslot = fromPlayer.playerIndex;
+							int toslot = targetPlayer.playerIndex;
+							if (fromslot == toslot) {
+								con.sendServerMessage("not same player!");
+								break;
+							}
+							playerGroup.remove(targetPlayer);
+							if (fromPlayer.movePlayer(toslot) && targetPlayer.movePlayer(fromslot)) {
+								changed = true;
 								con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
-							} else {
-								int fromslot, toslot;
-								fromslot = fromPlayer.playerIndex;
-								toslot = targetPlayer.playerIndex;
-								if (fromslot == toslot) {
-									con.sendServerMessage("not same player!");
-									break;
-								}
-								playerGroup.remove(targetPlayer);
-								fromPlayer.movePlayer(toslot);
-								targetPlayer.movePlayer(fromslot);
 							}
-						} catch (Exception e) {
-							//fromPlayer.movePlayer(Integer.parseInt(cmd[1]) - 1);
-							e.printStackTrace();
 						}
+					} catch (NumberFormatException e) {
+						con.sendServerMessage("Invalid player slot or ally team.");
+					} catch (RuntimeException e) {
+						log.error("Error while moving player:", e);
 					}
 					break;
-					// Self-move
+
+				// Move self.
 				case 1:
 					if (con.currectRoom.isGaming() || cmd.length < 1) {
-						// Do nothing.
-					} else {
-						try {
-							if (cmd.length == 2) {
-								int team = Integer.parseInt(cmd[1]);
-								if (team == -1 || team == -2)
-								{
-									if ((Integer.parseInt(cmd[0]) - 1) % 2 == 1) {
-										con.player.team = 1;
-									} else {
-										con.player.team = 0;
-									}
-								} else {
-									con.player.team = team;
-								}
-							}
-							if (con.player.movePlayer(Integer.parseInt(cmd[0]) - 1)) {
-								con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
-							} else {
-								con.sendServerMessage(LangUtil.getString("chat.playerExist"));
-							}
-						} catch (Exception e) {
-							log.error("Error:", e);
-						}
+						break;
 					}
+					try {
+						int targetSlot = Integer.parseInt(cmd[0]) - 1;
+						if (targetSlot < 0 || targetSlot >= playerGroup.getMaxPlayer()) {
+							con.sendServerMessage(LangUtil.getString("chat.playerExist"));
+							break;
+						}
+						if (cmd.length == 2) {
+							int requestedTeam = Integer.parseInt(cmd[1]);
+							if (maxTeams == 2) {
+								con.player.team = targetSlot % 2;
+							} else if (requestedTeam == -1 || requestedTeam == -2) {
+								con.player.team = Math.floorMod(targetSlot, maxTeams);
+							} else if (requestedTeam >= 0 && requestedTeam < maxTeams) {
+								con.player.team = requestedTeam;
+							} else {
+								con.sendServerMessage("Invalid ally team.");
+								break;
+							}
+						}
+						if (con.player.movePlayer(targetSlot)) {
+							changed = true;
+							con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
+						} else {
+							con.sendServerMessage(LangUtil.getString("chat.playerExist"));
+						}
+					} catch (NumberFormatException e) {
+						con.sendServerMessage("Invalid player slot or ally team.");
+					} catch (RuntimeException e) {
+						log.error("Error while moving player:", e);
+					}
+					break;
+			}
+
+			if (changed) {
+				playerGroup.enforceSpawnTeams();
+				syncTeamLists(con.currectRoom);
 			}
 			return false;
 		}
 	}
-
 	// TODO: -qc 操作
 	class QcCallback implements ChatCommandListener {
 		@Override
@@ -369,44 +401,87 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		public TeamCallback(int type) {
 			this.type = type;
 		}
+
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			switch (type) {
-					//team
-				case 0:
-					if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 2) {
-						// Do nothing.
-					} else {
-						try {
-							int team = (Integer.parseInt(args[1]) - 1);
-							int slot = Integer.parseInt(args[0]) - 1;
-							if (team == -1 || team == -2) {
-								if (slot % 2 == 1) {
-									con.currectRoom.playerManager
-											.get(slot).team = 1;
-								} else {
-									con.currectRoom.playerManager
-											.get(slot).team = 2;
-								}
-							}
-							con.currectRoom.playerManager
-								.get(slot).team = team;
-						} catch (NullPointerException e) {
-							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
-						}
-					}
-					break;
-					//self-team
-				case 1:
-					if (args.length < 1) return false;
-					// Never got exceptions...
-					con.player.team = Integer.parseInt(args[0]) - 1;
+			if (con == null || con.player == null || con.currectRoom == null || args == null) {
+				return false;
+			}
 
+			PlayerManager playerGroup = con.currectRoom.playerManager;
+			int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+			try {
+				switch (type) {
+					// Change another player's ally team.
+					case 0:
+						if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 2) {
+							return false;
+						}
+						int slot = Integer.parseInt(args[0]) - 1;
+						NetworkPlayer targetPlayer = playerGroup.get(slot);
+						if (slot < 0 || slot >= playerGroup.getMaxPlayer()
+								|| targetPlayer == null || targetPlayer.isEmpty) {
+							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+							return false;
+						}
+						Integer requestedTeam = parseOneBasedTeam(args[1], targetPlayer.playerIndex, maxTeams);
+						if (requestedTeam == null || !playerGroup.setPlayerTeam(targetPlayer, requestedTeam)) {
+							con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+							return false;
+						}
+						break;
+
+					// Change own ally team.
+					case 1:
+						if (args.length < 1) return false;
+						Integer selfTeam = parseOneBasedTeam(args[0], con.player.playerIndex, maxTeams);
+						if (selfTeam == null || !playerGroup.setPlayerTeam(con.player, selfTeam)) {
+							con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+							return false;
+						}
+						break;
+					default:
+						return false;
+				}
+				playerGroup.enforceSpawnTeams();
+				syncTeamLists(con.currectRoom);
+			} catch (NumberFormatException e) {
+				con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+			} catch (RuntimeException e) {
+				log.error("Error while changing player team:", e);
 			}
 			return false;
 		}
 	}
 
+	private static Integer parseOneBasedTeam(String value, int spawnSlot, int maxTeams) {
+		int requested = Integer.parseInt(value);
+		if (maxTeams == 2) {
+			return Math.floorMod(spawnSlot, 2);
+		}
+		if (requested == -1 || requested == 0) {
+			return Math.floorMod(spawnSlot, maxTeams);
+		}
+		int team = requested - 1;
+		return team >= 0 && team < maxTeams ? team : null;
+	}
+
+	private void syncTeamLists(NetworkRoom room) {
+		if (room == null || room.playerManager == null) return;
+		room.playerManager.enforceSpawnTeams();
+		for (RoomConnection rc : room.connectionManager.getConnectionSnapshot()) {
+			if (rc == null || rc.player == null || rc.handler == null || rc.handler.ctx == null) {
+				continue;
+			}
+			if (!rc.handler.ctx.channel().isActive()) continue;
+			try {
+				rc.updateTeamList(room.isGaming());
+			} catch (IOException | RuntimeException e) {
+				log.warn("Could not synchronize team list for player {} in room {}",
+						rc.player.name, room.roomId, e);
+			}
+		}
+	}
 	static class HelpCallback implements ChatCommandListener {
 
     @Override
@@ -513,6 +588,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	}
 
 	private void syncLobbySettings(NetworkRoom room) {
+		room.playerManager.enforceSpawnTeams();
 		for (RoomConnection rc : room.connectionManager.getConnectionSnapshot()) {
 			if (rc == null || rc.player == null || rc.handler == null || rc.handler.ctx == null) {
 				continue;
