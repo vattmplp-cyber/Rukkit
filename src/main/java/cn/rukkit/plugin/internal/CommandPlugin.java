@@ -544,6 +544,48 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 	}
 
+	private static String formatStartingUnits(int id) {
+		switch (id) {
+			case 1: return "Normal (1 builder)";
+			case 2: return "Small Army";
+			case 3: return "3 Engineers";
+			case 4: return "3 Engineers (No Command Center)";
+			case 102: return "Experimental Spider";
+			default:
+				// The official client resolves 100+ labels from its locally loaded custom-unit
+				// metadata and localization. Rukkit does not have that client-side registry.
+				return id >= 100 ? "Custom (#" + id + ")" : "Unknown (#" + id + ")";
+		}
+	}
+
+	private static String formatIncome(float income) {
+		String value = income == (int) income
+				? Integer.toString((int) income)
+				: Float.toString(income);
+		return value + "x";
+	}
+
+	private static String formatSharedControl(boolean enabled) {
+		return enabled ? "ON" : "OFF";
+	}
+
+	private static String formatNukes(boolean enabled) {
+		return enabled ? "Enabled" : "Disabled";
+	}
+
+	private static String formatFog(int fogType) {
+		switch (fogType) {
+			case 0: return "Off";
+			case 1: return "Basic";
+			case 2: return "Line of Sight";
+			default: return "Unknown";
+		}
+	}
+
+	private static String formatCredits(int credits) {
+		return credits == 4000 ? "Default ($4000)" : "$" + credits;
+	}
+
 	class SetFogCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
@@ -570,7 +612,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.fogType = fogType;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: fog = " + value.toLowerCase(java.util.Locale.ROOT));
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: fog = " + formatFog(fogType));
 			return false;
 		}
 	}
@@ -592,7 +634,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.startingUnits = value;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting units = " + value);
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting units = " + formatStartingUnits(value));
 			return false;
 		}
 	}
@@ -642,7 +684,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			boolean enabled = Boolean.parseBoolean(value);
 			room.config.sharedControl = enabled;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: shared control = " + enabled);
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: shared control = " + formatSharedControl(enabled));
 			return false;
 		}
 	}
@@ -667,7 +709,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			boolean nukesEnabled = Boolean.parseBoolean(value);
 			room.config.disableNuke = !nukesEnabled;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: nukes = " + nukesEnabled);
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: nukes = " + formatNukes(nukesEnabled));
 			return false;
 		}
 	}
@@ -697,7 +739,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.income = income;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: income = " + args[0].trim());
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: income = " + formatIncome(income));
 			return false;
 		}
 	}
@@ -717,7 +759,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.credits = value;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting credits = " + value);
+			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting credits = " + formatCredits(value));
 			return false;
 		}
 	}
