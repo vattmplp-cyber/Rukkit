@@ -1,7 +1,7 @@
 # Server
 serverUser: "Auto Server 4+ [CA-MB]"
-welcomeMsg: "Welcome to Auto Server, {playerName}!"
-serverMotd: "Auto Server 4+ [CA-MB]"
+welcomeMsg: "Welcome {playerName} to: {serverName}\n{serverMotd}"
+serverMotd: "Auto Server - Autostart when 4+ players join"
 serverPort: 51234
 maxPlayer: 10
 maxRoom: 1
@@ -111,3 +111,7 @@ notifications:
   rukkit.playerSharingControlDueDisconnected: "Player {playerName} shared control because of disconnect."
   rukkit.gameFull: "Game is full!"
   rukkit.gameStarted: "Started game on server: {serverName}"
+  rukkit.afk.start: "[{requesterName}] AFK timer started, '{adminName}' has {seconds} seconds to send any chat message"
+  rukkit.afk.warning: "'{adminName}' has {seconds} seconds to send any chat message"
+  rukkit.afk.cancelled: "AFK Countdown stopped"
+  rukkit.afk.transferred: "'{adminName}' is afk, control switched to: '{newAdminName}'"
