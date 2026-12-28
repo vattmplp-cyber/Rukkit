@@ -192,7 +192,7 @@ public class RukkitConfig extends BaseConfig
 		// Migrate only the previous built-in/example welcome strings; preserve operator custom text.
 		if ("Welcome to Rukkit server, {playerName}!".equals(welcomeMsg)
 				|| "Welcome to Auto Server, {playerName}!".equals(welcomeMsg)) {
-			welcomeMsg = "Welcome {playerName} to: {serverName}\\n{serverMotd}";
+			welcomeMsg = "Welcome {playerName} to: {serverName}\n{serverMotd}";
 		}
 		if ("My Rukkit server".equals(serverMotd)
 				|| "Auto Server 4+ [CA-MB]".equals(serverMotd)) {
