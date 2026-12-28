@@ -188,6 +188,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 						Rukkit.getRoundConfig().mapType = 0;
 						found = true;
 						try { con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config)); con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true)); } catch (IOException ignored) {}
+						con.currectRoom.connectionManager.broadcastServerMessage(
+								formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(OfficialMap.mapsName[i]) + "'");
 						break;
 					}
 				}
@@ -203,6 +205,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 				}
 				Rukkit.getRoundConfig().mapName = OfficialMap.maps[id];
 				Rukkit.getRoundConfig().mapType = 0;
+				con.currectRoom.connectionManager.broadcastServerMessage(
+						formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(OfficialMap.mapsName[id]) + "'");
 			} catch (NumberFormatException e) {
 				con.sendServerMessage("Invalid map selection. Use 'maps' to see the available maps.");
 			}
@@ -240,12 +244,15 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 				if (con.player.isAdmin && args.length > 0) {
 					ArrayList<String> mapList = CustomMapLoader.getMapNameList();
 					int id = Integer.parseInt(args[0]);
-					Rukkit.getRoundConfig().mapName = mapList.get(id).toString();
+					String selectedMapName = mapList.get(id).toString();
+					Rukkit.getRoundConfig().mapName = selectedMapName;
 					Rukkit.getRoundConfig().mapType = 1;
 					try {
 						con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
 						con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
 					} catch (IOException ignored) {}
+					con.currectRoom.connectionManager.broadcastServerMessage(
+							formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(selectedMapName) + "'");
 				}
 			}
 			return false;
@@ -544,6 +551,23 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 	}
 
+	private static String formatPlayerPrefix(String playerName) {
+		String name = playerName == null ? "" : playerName;
+		if (name.length() > 10) name = name.substring(0, 10) + "..";
+		return "[" + name + "]";
+	}
+
+	private static String formatMapDisplayName(String mapName) {
+		if (mapName == null) return "";
+		String name = mapName.trim().replace('\\', '/');
+		int separator = name.lastIndexOf('/');
+		if (separator >= 0) name = name.substring(separator + 1);
+		if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".tmx")) {
+			name = name.substring(0, name.length() - 4);
+		}
+		return name.replaceFirst("^\\[[^\\]]+\\]\\s*", "");
+	}
+
 	private static String formatStartingUnits(int id) {
 		switch (id) {
 			case 1: return "Normal (1 builder)";
@@ -566,11 +590,11 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	}
 
 	private static String formatSharedControl(boolean enabled) {
-		return enabled ? "ON" : "OFF";
+		return enabled ? "enabled" : "disabled";
 	}
 
 	private static String formatNukes(boolean enabled) {
-		return enabled ? "Enabled" : "Disabled";
+		return enabled ? "enabled" : "disabled";
 	}
 
 	private static String formatFog(int fogType) {
@@ -583,7 +607,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	}
 
 	private static String formatCredits(int credits) {
-		return credits == 4000 ? "Default ($4000)" : "$" + credits;
+		return "$" + credits;
 	}
 
 	class SetFogCallback implements ChatCommandListener {
@@ -612,7 +636,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.fogType = fogType;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: fog = " + formatFog(fogType));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Fog changed to: " + formatFog(fogType));
 			return false;
 		}
 	}
@@ -634,7 +659,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.startingUnits = value;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting units = " + formatStartingUnits(value));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " startingUnits changed to: " + formatStartingUnits(value));
 			return false;
 		}
 	}
@@ -684,7 +710,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			boolean enabled = Boolean.parseBoolean(value);
 			room.config.sharedControl = enabled;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: shared control = " + formatSharedControl(enabled));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Shared control " + formatSharedControl(enabled));
 			return false;
 		}
 	}
@@ -709,7 +736,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 			boolean nukesEnabled = Boolean.parseBoolean(value);
 			room.config.disableNuke = !nukesEnabled;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: nukes = " + formatNukes(nukesEnabled));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Nukes " + formatNukes(nukesEnabled));
 			return false;
 		}
 	}
@@ -739,7 +767,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.income = income;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: income = " + formatIncome(income));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Income multiplier changed to: " + formatIncome(income));
 			return false;
 		}
 	}
@@ -759,7 +788,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 			room.config.credits = value;
 			syncLobbySettings(room);
-			room.connectionManager.broadcastServerMessage("Lobby setting changed: starting credits = " + formatCredits(value));
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Credits changed to: " + formatCredits(value));
 			return false;
 		}
 	}
@@ -948,7 +978,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 
 		if (con.player == admin) {
-			con.sendServerMessage("You are already in control of this server.");
+			con.sendServerMessage("You are already in control of this server");
 			return false;
 		}
 
@@ -1013,9 +1043,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	}
 
 	private void broadcastAfkStart(NetworkRoom room, AfkSession session) {
-		String requesterName = session.requester.name == null ? "" : session.requester.name;
-		if (requesterName.length() > 10) requesterName = requesterName.substring(0, 10) + "..";
-		String msg = "[" + requesterName + "] AFK timer started, '"
+		String msg = formatPlayerPrefix(session.requester.name) + " AFK timer started, '"
 				+ session.admin.name + "' has " + session.remainingSeconds
 				+ " seconds to send any chat message";
 		room.connectionManager.broadcastServerMessage(msg);
