@@ -137,7 +137,7 @@ public class RukkitConfig extends BaseConfig
 		m.put("qc", true);
 		m.put("state", false);
 		m.put("version", false);
-		m.put("cmaps", false);
+		m.put("cmaps", true);
 		m.put("kick", true);
 		m.put("startingunits", true);
 		m.put("income", true);
@@ -168,6 +168,9 @@ public class RukkitConfig extends BaseConfig
 		for (java.util.Map.Entry<String, Boolean> e : defaultAdminPermissions().entrySet()) {
 			adminPermissions.putIfAbsent(e.getKey(), e.getValue());
 		}
+		// Custom-map listing is read-only and available to regular players too.
+		// Correct the old false admin default in already-existing configuration maps.
+		adminPermissions.put("cmaps", true);
 		if (allowedIncomeValues == null || allowedIncomeValues.isEmpty()) {
 			allowedIncomeValues = new java.util.ArrayList<>(java.util.Arrays.asList(1.0f, 2.0f, 2.5f, 3.0f));
 		}
