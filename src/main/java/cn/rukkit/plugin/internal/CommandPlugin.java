@@ -107,6 +107,16 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		config.apiVersion = Rukkit.PLUGIN_API_VERSION;
 	}
 
+	private static class AddAiDisabledCallback implements ChatCommandListener {
+		@Override
+		public boolean onSend(RoomConnection con, String[] args) {
+			if (con != null) {
+				con.sendServerMessage("AIs disabled on this server");
+			}
+			return false;
+		}
+	}
+
 	public class KickCallBack implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
@@ -1239,6 +1249,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		mgr.registerCommand(new ChatCommand("cmaps", LangUtil.getString("chat.cmaps"), 1, new CustomMapsCallback(0), this));
 		mgr.registerCommand(new ChatCommand("cmap", LangUtil.getString("chat.cmap"), 1, new CustomMapsCallback(1), this, true));
 		mgr.registerCommand(new ChatCommand("kick", LangUtil.getString("chat.kick"), 1, new KickCallBack(), this, true));
+		mgr.registerCommand(new ChatCommand("addai", "AIs disabled on this server", 0, new AddAiDisabledCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("team", LangUtil.getString("chat.team"), 2, new TeamCallback(0), this, true));
 		mgr.registerCommand(new ChatCommand("self_team", LangUtil.getString("chat.self_team"), 1, new TeamCallback(1), this));
 		mgr.registerCommand(new ChatCommand("move", LangUtil.getString("chat.move"), 3, new MoveCallback(0), this, true));
