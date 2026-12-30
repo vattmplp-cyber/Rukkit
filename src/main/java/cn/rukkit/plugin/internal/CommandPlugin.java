@@ -153,8 +153,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		private String mapFilterMessage() {
 			int min = Rukkit.getConfig().officialMapMinPlayers;
 			int max = Rukkit.getConfig().officialMapMaxPlayers;
-			if (min == max) return "Map selection is restricted to " + min + "-player maps on this server.";
-			return "Map selection is restricted to maps for " + min + "-" + max + " players on this server.";
+			return "Only maps with " + min + "+ players are allowed on this server";
 		}
 
 		@Override
