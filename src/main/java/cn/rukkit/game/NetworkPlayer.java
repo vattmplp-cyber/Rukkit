@@ -200,7 +200,7 @@ public class NetworkPlayer
 			stream.writeBoolean(false);
 
 			//color
-			stream.writeInt(playerIndex);
+			stream.writeInt(-1);
 		}
 	}
 	
