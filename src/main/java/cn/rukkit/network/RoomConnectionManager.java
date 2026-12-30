@@ -26,10 +26,12 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class RoomConnectionManager {
     private final NetworkRoom room;
-    volatile List<RoomConnection> connections = new ArrayList<RoomConnection>();
+    // Copy-on-write storage makes snapshots safe while Netty callbacks add/remove players.
+    volatile List<RoomConnection> connections = new CopyOnWriteArrayList<RoomConnection>();
     private ChannelGroup CHANNEL_GROUP;
 
     private PlayerManager playerManager;
@@ -187,6 +189,13 @@ public class RoomConnectionManager {
      */
     public List<RoomConnection> getConnections() {
         return connections;
+    }
+
+    /**
+     * Returns a stable snapshot for broadcasts that need per-player packets.
+     */
+    public List<RoomConnection> getConnectionSnapshot() {
+        return new ArrayList<>(connections);
     }
 
 //    public void registerPlayer(Connection connection) {

@@ -35,10 +35,14 @@ public class PlayerManager
 	/**
 	* Add a player into Array.
 	*/
-	public int add(NetworkPlayer p) {
+	public synchronized int add(NetworkPlayer p) {
+		if (p == null) return -1;
 		for(int i=0;i<players.length;i++){
-			if (players[i].isEmpty) {
+			if (players[i] == null || players[i].isEmpty) {
 				p.playerIndex = i;
+				if (Rukkit.getConfig().maxTeams == 2) {
+					p.team = i % 2;
+				}
 				players[i] = p;
 				return i;
 			}
@@ -50,7 +54,8 @@ public class PlayerManager
 	* Add a player with auto team.
 	* team changed by index.
 	*/
-	public void addWithTeam(NetworkPlayer p){
+	public synchronized void addWithTeam(NetworkPlayer p){
+		if (p == null) return;
 		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
 		int bestTeam = 0;
 		int bestCount = Integer.MAX_VALUE;
@@ -63,7 +68,7 @@ public class PlayerManager
 			int count = 0;
 			int free = 0;
 			for (int i = team; i < players.length; i += maxTeams) {
-				if (players[i].isEmpty) {
+				if (players[i] == null || players[i].isEmpty) {
 					free++;
 				} else {
 					count++;
@@ -90,11 +95,49 @@ public class PlayerManager
 	 * With maxTeams=2, team 0 uses player slots 1,3,5,... and team 1 uses
 	 * player slots 2,4,6,... (one-based slot numbers).
 	 */
-	public int findFreeSpawnForTeam(int team) {
+	/**
+	 * Applies an ally-team request while enforcing spawn-side locking for 2-team rooms.
+	 * For maxTeams == 2, the actual spawn slot is authoritative: even slots are
+	 * Side A (team 0), odd slots are Side B (team 1). Larger team counts retain
+	 * selectable teams, but reject IDs outside the configured range.
+	 */
+	public synchronized boolean setPlayerTeam(NetworkPlayer player, int requestedTeam) {
+		if (player == null || player.isEmpty) return false;
+		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+		int slot = getIndex(player);
+		if (slot < 0) slot = player.playerIndex;
+		if (slot < 0 || slot >= players.length) return false;
+
+		player.playerIndex = slot;
+		if (maxTeams == 2) {
+			player.team = slot % 2;
+			return true;
+		}
+		if (requestedTeam < 0 || requestedTeam >= maxTeams) return false;
+		player.team = requestedTeam;
+		return true;
+	}
+
+	/**
+	 * Repairs any stale/external team values before the authoritative roster
+	 * is sent to clients. This is intentionally limited to 2-team rooms.
+	 */
+	public synchronized void enforceSpawnTeams() {
+		if (Rukkit.getConfig().maxTeams != 2) return;
+		for (int i = 0; i < players.length; i++) {
+			NetworkPlayer player = players[i];
+			if (player != null) {
+				player.playerIndex = i;
+				player.team = i % 2;
+			}
+		}
+	}
+
+	public synchronized int findFreeSpawnForTeam(int team) {
 		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
 		if (team < 0 || team >= maxTeams) return -1;
 		for (int i = team; i < players.length; i += maxTeams) {
-			if (players[i].isEmpty) return i;
+			if (players[i] == null || players[i].isEmpty) return i;
 		}
 		return -1;
 	}
@@ -104,12 +147,17 @@ public class PlayerManager
 	 * number requested by the client is intentionally ignored when this method
 	 * is used; the server picks any free spawn for that team.
 	 */
-	public boolean movePlayerToTeam(NetworkPlayer p, int team) {
+	public synchronized boolean movePlayerToTeam(NetworkPlayer p, int team) {
 		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
 		if (p == null || team < 0 || team >= maxTeams) return false;
 
-		int current = p.playerIndex;
-		if (current >= 0 && current < players.length && current % maxTeams == team) {
+		// Prefer the slot that actually contains this player; new players may still
+		// have the default playerIndex of 0 before their first allocation.
+		int oldSlot = getIndex(p);
+		int current = oldSlot >= 0 ? oldSlot : p.playerIndex;
+		if (current >= 0 && current < players.length && current % maxTeams == team
+				&& (players[current] == null || players[current].isEmpty || players[current] == p)) {
+			p.playerIndex = current;
 			p.team = team;
 			players[current] = p;
 			return true;
@@ -118,11 +166,9 @@ public class PlayerManager
 		int target = findFreeSpawnForTeam(team);
 		if (target < 0) return false;
 
-		if (current >= 0 && current < players.length && players[current] == p) {
-			NetworkPlayer empty = new NetworkPlayer();
-			empty.playerIndex = current;
-			empty.team = current % maxTeams;
-			players[current] = empty;
+		// Clear the old slot only when it still contains this exact player.
+		if (oldSlot >= 0 && oldSlot != target && players[oldSlot] == p) {
+			players[oldSlot] = emptyPlayerAt(oldSlot);
 		}
 
 		p.playerIndex = target;
@@ -140,7 +186,8 @@ public class PlayerManager
 	/**
 	* Remove a player.
 	*/
-	public void remove(NetworkPlayer p){
+	public synchronized void remove(NetworkPlayer p){
+		if (p == null) return;
 		int index = getIndex(p);
 		remove(index);
 	}
@@ -148,18 +195,26 @@ public class PlayerManager
 	/**
 	* Remove player by index.
 	*/
-	public void remove(int index){
+	public synchronized void remove(int index){
         if (index < 0 || index >= players.length) return;
-//		if(Rukkit.getConfig().nonStopMode) {
-//			players[index] = new NetworkPlayer();
-//			return;
-//		}
-		if(currentRoom.isGaming()){
-			players[index].ping = -1;
-			players[index].isDisconnected = true;
+		NetworkPlayer removed = players[index];
+		if (removed == null || removed.isEmpty) {
+			players[index] = emptyPlayerAt(index);
 			return;
 		}
-		players[index] = new NetworkPlayer();
+		if(currentRoom.isGaming()){
+			removed.ping = -1;
+			removed.isDisconnected = true;
+			return;
+		}
+		players[index] = emptyPlayerAt(index);
+	}
+
+	private NetworkPlayer emptyPlayerAt(int index) {
+		NetworkPlayer empty = new NetworkPlayer();
+		empty.playerIndex = index;
+		empty.team = index % Math.max(1, Rukkit.getConfig().maxTeams);
+		return empty;
 	}
 	
 	/**
@@ -170,9 +225,10 @@ public class PlayerManager
 		return players[index];
 	}
 
-	public NetworkPlayer getPlayerByUUID(String uuid) {
+	public synchronized NetworkPlayer getPlayerByUUID(String uuid) {
+		if (uuid == null) return null;
 		for (NetworkPlayer p: players) {
-			if (p.uuid.equals(uuid)) {
+			if (p != null && p.uuid.equals(uuid)) {
 				return p;
 			}
 		}
@@ -182,7 +238,7 @@ public class PlayerManager
 	/**
 	* get a player index.
 	*/
-	public int getIndex(NetworkPlayer p){
+	public synchronized int getIndex(NetworkPlayer p){
 		for(int i=0;i<players.length;i++){
 			if(players[i] == p) {
 				return i;
@@ -206,10 +262,10 @@ public class PlayerManager
 	/**
 	* get player amount.
 	*/
-	public int getPlayerCount(){
+	public synchronized int getPlayerCount(){
 		int size = 0;
 		for (NetworkPlayer p: players) {
-			if (!p.isEmpty) {
+			if (p != null && !p.isEmpty) {
 				size++;
 			}
 		}
@@ -241,32 +297,30 @@ public class PlayerManager
 	/**
 	* set player in a index
 	*/
-	public void set(int index, NetworkPlayer p){
-		players[index] =  p;
+	public synchronized void set(int index, NetworkPlayer p){
+		players[index] = p;
+		if (p != null) {
+			p.playerIndex = index;
+			if (Rukkit.getConfig().maxTeams == 2) {
+				p.team = index % 2;
+			}
+		}
 	}
 	
 	/**
 	* reset array.useful for reseting a game.
 	*/
-	public void reset(){
+	public synchronized void reset(){
 		players = new NetworkPlayer[max];
 		for (int i = 0;i < players.length;i++) {
-			NetworkPlayer emptyPlayer = new NetworkPlayer();
-			emptyPlayer.playerIndex = i;
-			if (i % 2 == 1) emptyPlayer.team = 1;
-			players[i] = emptyPlayer;
+			players[i] = emptyPlayerAt(i);
 		}
 	}
 
-	public void clearDisconnectedPlayers() {
+	public synchronized void clearDisconnectedPlayers() {
 		for (int i=0;i<players.length;i++) {
-			if (!players[i].isEmpty) {
-				if (players[i].ping == -1) {
-					NetworkPlayer emptyPlayer = new NetworkPlayer();
-					emptyPlayer.playerIndex = i;
-					if (i % 2 == 1) emptyPlayer.team = 1;
-					players[i] = emptyPlayer;
-				}
+			if (players[i] != null && !players[i].isEmpty && players[i].ping == -1) {
+				players[i] = emptyPlayerAt(i);
 			}
 		}
 	}

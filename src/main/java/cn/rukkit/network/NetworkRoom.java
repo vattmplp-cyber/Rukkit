@@ -371,7 +371,7 @@ public class NetworkRoom {
 
         autoStartForceBlocked = false;
         autoStartForceRemaining.set(120);
-        connectionManager.broadcastServerMessage(minPlayers + "+ players, game will force start in 2 mins or type .start");
+        connectionManager.broadcastServerMessage("4+ players, game will force start in 2 mins or type -start");
 
         autoStartForceFuture = Rukkit.getThreadManager().scheduleAtFixedRate(new Runnable() {
             @Override

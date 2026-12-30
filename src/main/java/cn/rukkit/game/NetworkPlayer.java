@@ -200,7 +200,7 @@ public class NetworkPlayer
 			stream.writeBoolean(false);
 
 			//color
-			stream.writeInt(playerIndex);
+			stream.writeInt(-1);
 		}
 	}
 	
@@ -211,16 +211,28 @@ public class NetworkPlayer
 		if (target == null || (!target.isEmpty && target != this)) {
 			return false;
 		}
-		if (this.playerIndex == index) return true;
+		if (this.playerIndex == index) {
+			if (Rukkit.getConfig().maxTeams == 2) {
+				this.team = index % 2;
+			}
+			return true;
+		}
 		playerGroup.remove(this);
 		this.playerIndex = index;
+		if (Rukkit.getConfig().maxTeams == 2) {
+			this.team = index % 2;
+		}
 		playerGroup.set(index, this);
 		return true;
 	}
 
 	public boolean moveTeam(int team){
 		int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
-		if(team < 0 || team >= maxTeams){
+		if (maxTeams == 2) {
+			this.team = this.playerIndex % 2;
+			return true;
+		}
+		if (team < 0 || team >= maxTeams) {
 			return false;
 		}
 		this.team = team;

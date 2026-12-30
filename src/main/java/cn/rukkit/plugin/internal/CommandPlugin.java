@@ -14,7 +14,6 @@ import cn.rukkit.command.ChatCommand;
 import cn.rukkit.command.ChatCommandListener;
 import cn.rukkit.command.CommandManager;
 import cn.rukkit.command.ServerCommandListener;
-import cn.rukkit.config.RoundConfig;
 import cn.rukkit.event.EventHandler;
 import cn.rukkit.event.EventListener;
 import cn.rukkit.event.player.PlayerChatEvent;
@@ -108,21 +107,42 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		config.apiVersion = Rukkit.PLUGIN_API_VERSION;
 	}
 
+	private static class AddAiDisabledCallback implements ChatCommandListener {
+		@Override
+		public boolean onSend(RoomConnection con, String[] args) {
+			if (con != null) {
+				con.sendServerMessage("AIs disabled on this server");
+			}
+			return false;
+		}
+	}
+
 	public class KickCallBack implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			// TODO: Implement this method
-			if (con.player.isAdmin && args.length > 1 || !con.currectRoom.isGaming()) {
-				int id = Integer.parseInt(args[1]);
-				NetworkPlayer player = con.currectRoom.playerManager.get(id);
-				try {
-					player.isNull();
-					player.getConnection().kick(LangUtil.getString("chat.kicked"));
-				} catch (ArrayIndexOutOfBoundsException e) {
-					con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
-				}
+			if (con == null || con.player == null || con.currectRoom == null || !con.player.isAdmin) {
+				return false;
 			}
-			return true;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .kick <player slot>");
+				return false;
+			}
+
+			Integer slot = parseBoundedInteger(args, 1, con.currectRoom.playerManager.getMaxPlayer());
+			if (slot == null) {
+				con.sendServerMessage("Usage: .kick <player slot>");
+				return false;
+			}
+
+			// The game client sends a 1-based slot; PlayerManager uses zero-based indexes.
+			NetworkPlayer target = con.currectRoom.playerManager.get(slot - 1);
+			if (target == null || target.isEmpty || target.getConnection() == null) {
+				con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+				return false;
+			}
+
+			target.getConnection().kick(LangUtil.getString("chat.kicked"));
+			return false;
 		}
 	}
 
@@ -143,8 +163,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		private String mapFilterMessage() {
 			int min = Rukkit.getConfig().officialMapMinPlayers;
 			int max = Rukkit.getConfig().officialMapMaxPlayers;
-			if (min == max) return "Map selection is restricted to " + min + "-player maps on this server.";
-			return "Map selection is restricted to maps for " + min + "-" + max + " players on this server.";
+			return "Only maps with " + min + "+ players are allowed on this server";
 		}
 
 		@Override
@@ -178,6 +197,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 						Rukkit.getRoundConfig().mapType = 0;
 						found = true;
 						try { con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config)); con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true)); } catch (IOException ignored) {}
+						con.currectRoom.connectionManager.broadcastServerMessage(
+								formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(OfficialMap.mapsName[i]) + "'");
 						break;
 					}
 				}
@@ -193,6 +214,8 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 				}
 				Rukkit.getRoundConfig().mapName = OfficialMap.maps[id];
 				Rukkit.getRoundConfig().mapType = 0;
+				con.currectRoom.connectionManager.broadcastServerMessage(
+						formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(OfficialMap.mapsName[id]) + "'");
 			} catch (NumberFormatException e) {
 				con.sendServerMessage("Invalid map selection. Use 'maps' to see the available maps.");
 			}
@@ -230,12 +253,15 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 				if (con.player.isAdmin && args.length > 0) {
 					ArrayList<String> mapList = CustomMapLoader.getMapNameList();
 					int id = Integer.parseInt(args[0]);
-					Rukkit.getRoundConfig().mapName = mapList.get(id).toString();
+					String selectedMapName = mapList.get(id).toString();
+					Rukkit.getRoundConfig().mapName = selectedMapName;
 					Rukkit.getRoundConfig().mapType = 1;
 					try {
 						con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
 						con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
 					} catch (IOException ignored) {}
+					con.currectRoom.connectionManager.broadcastServerMessage(
+							formatPlayerPrefix(con.player.name) + " Level switched to '" + formatMapDisplayName(selectedMapName) + "'");
 				}
 			}
 			return false;
@@ -244,96 +270,137 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 
 
 	// TODO: -move && -self-move 操作
-	class MoveCallback implements ChatCommandListener {
+	 class MoveCallback implements ChatCommandListener {
 		private int type;
 		public MoveCallback(int type) {
 			this.type = type;
 		}
+
 		@Override
 		public boolean onSend(RoomConnection con, String[] cmd) {
+			if (con == null || con.player == null || con.currectRoom == null || cmd == null) {
+				return false;
+			}
+
+			PlayerManager playerGroup = con.currectRoom.playerManager;
+			int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+			boolean changed = false;
+
 			switch (type) {
-					//move
+				// Move another player (admin only).
 				case 0:
 					if (!con.player.isAdmin || con.currectRoom.isGaming() || cmd.length < 2) {
-						// Do nothing.
-					} else {
-						PlayerManager playerGroup = con.currectRoom.playerManager;
-						NetworkPlayer fromPlayer = playerGroup.get(Integer.parseInt(cmd[0]) - 1);
-						NetworkPlayer targetPlayer = playerGroup.get(Integer.parseInt(cmd[1]) - 1);
+						break;
+					}
+					try {
+						int fromSlot = Integer.parseInt(cmd[0]) - 1;
+						int toSlot = Integer.parseInt(cmd[1]) - 1;
+						NetworkPlayer fromPlayer = playerGroup.get(fromSlot);
+						NetworkPlayer targetPlayer = playerGroup.get(toSlot);
+						if (fromPlayer == null || fromPlayer.isEmpty || targetPlayer == null
+								|| toSlot < 0 || toSlot >= playerGroup.getMaxPlayer()) {
+							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+							break;
+						}
+
 						if (cmd.length == 3) {
-							int team = Integer.parseInt(cmd[2]);
-							if (team == -1 || team == -2)
-							{
-								if (targetPlayer.playerIndex % 2 == 1) {
-									fromPlayer.team = 1;
-								} else {
-									fromPlayer.team = 0;
-								}
+							int requestedTeam = Integer.parseInt(cmd[2]);
+							if (maxTeams == 2) {
+								fromPlayer.team = Math.floorMod(toSlot, 2);
+							} else if (requestedTeam == -1 || requestedTeam == -2) {
+								fromPlayer.team = Math.floorMod(toSlot, maxTeams);
+							} else if (requestedTeam >= 0 && requestedTeam < maxTeams) {
+								fromPlayer.team = requestedTeam;
 							} else {
-								fromPlayer.team = team;
+								con.sendServerMessage("Invalid ally team.");
+								break;
 							}
 						}
-						try {
-							if (fromPlayer.movePlayer(Integer.parseInt(cmd[1]) - 1)) {
+
+						if (fromPlayer.movePlayer(toSlot)) {
+							changed = true;
+							con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
+						} else {
+							int fromslot = fromPlayer.playerIndex;
+							int toslot = targetPlayer.playerIndex;
+							if (fromslot == toslot) {
+								con.sendServerMessage("not same player!");
+								break;
+							}
+							playerGroup.remove(targetPlayer);
+							if (fromPlayer.movePlayer(toslot) && targetPlayer.movePlayer(fromslot)) {
+								changed = true;
 								con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
-							} else {
-								int fromslot, toslot;
-								fromslot = fromPlayer.playerIndex;
-								toslot = targetPlayer.playerIndex;
-								if (fromslot == toslot) {
-									con.sendServerMessage("not same player!");
-									break;
-								}
-								playerGroup.remove(targetPlayer);
-								fromPlayer.movePlayer(toslot);
-								targetPlayer.movePlayer(fromslot);
 							}
-						} catch (Exception e) {
-							//fromPlayer.movePlayer(Integer.parseInt(cmd[1]) - 1);
-							e.printStackTrace();
 						}
+					} catch (NumberFormatException e) {
+						con.sendServerMessage("Invalid player slot or ally team.");
+					} catch (RuntimeException e) {
+						log.error("Error while moving player:", e);
 					}
 					break;
-					// Self-move
+
+				// Move self.
 				case 1:
 					if (con.currectRoom.isGaming() || cmd.length < 1) {
-						// Do nothing.
-					} else {
-						try {
-							if (cmd.length == 2) {
-								int team = Integer.parseInt(cmd[1]);
-								if (team == -1 || team == -2)
-								{
-									if ((Integer.parseInt(cmd[0]) - 1) % 2 == 1) {
-										con.player.team = 1;
-									} else {
-										con.player.team = 0;
-									}
-								} else {
-									con.player.team = team;
-								}
-							}
-							if (con.player.movePlayer(Integer.parseInt(cmd[0]) - 1)) {
-								con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
-							} else {
-								con.sendServerMessage(LangUtil.getString("chat.playerExist"));
-							}
-						} catch (Exception e) {
-							log.error("Error:", e);
-						}
+						break;
 					}
+					try {
+						int targetSlot = Integer.parseInt(cmd[0]) - 1;
+						if (targetSlot < 0 || targetSlot >= playerGroup.getMaxPlayer()) {
+							con.sendServerMessage(LangUtil.getString("chat.playerExist"));
+							break;
+						}
+						if (cmd.length == 2) {
+							int requestedTeam = Integer.parseInt(cmd[1]);
+							if (maxTeams == 2) {
+								con.player.team = targetSlot % 2;
+							} else if (requestedTeam == -1 || requestedTeam == -2) {
+								con.player.team = Math.floorMod(targetSlot, maxTeams);
+							} else if (requestedTeam >= 0 && requestedTeam < maxTeams) {
+								con.player.team = requestedTeam;
+							} else {
+								con.sendServerMessage("Invalid ally team.");
+								break;
+							}
+						}
+						if (con.player.movePlayer(targetSlot)) {
+							changed = true;
+							con.sendServerMessage(LangUtil.getString("chat.moveComplete"));
+						} else {
+							con.sendServerMessage(LangUtil.getString("chat.playerExist"));
+						}
+					} catch (NumberFormatException e) {
+						con.sendServerMessage("Invalid player slot or ally team.");
+					} catch (RuntimeException e) {
+						log.error("Error while moving player:", e);
+					}
+					break;
+			}
+
+			if (changed) {
+				playerGroup.enforceSpawnTeams();
+				syncTeamLists(con.currectRoom);
 			}
 			return false;
 		}
 	}
-
 	// TODO: -qc 操作
 	class QcCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (args.length <= 0) return false;
-			getLogger().info("Player {} issued command: {}", con.player.name, args[0]);
-			Rukkit.getCommandManager().executeChatCommand(con, args[0].substring(1));
+			if (con == null || con.player == null || args == null || args.length == 0 || args[0] == null) {
+				return false;
+			}
+
+			String nestedCommand = args[0].trim();
+			if (nestedCommand.length() < 2 || nestedCommand.charAt(0) != '-') {
+				con.sendServerMessage("Usage: -qc -<command> [arguments]");
+				return false;
+			}
+
+			getLogger().info("Player {} issued command: {}", con.player.name, nestedCommand);
+			Rukkit.getCommandManager().executeChatCommand(con, nestedCommand.substring(1));
 			return false;
 		}
 	}
@@ -343,44 +410,87 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		public TeamCallback(int type) {
 			this.type = type;
 		}
+
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			switch (type) {
-					//team
-				case 0:
-					if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 2) {
-						// Do nothing.
-					} else {
-						try {
-							int team = (Integer.parseInt(args[1]) - 1);
-							int slot = Integer.parseInt(args[0]) - 1;
-							if (team == -1 || team == -2) {
-								if (slot % 2 == 1) {
-									con.currectRoom.playerManager
-											.get(slot).team = 1;
-								} else {
-									con.currectRoom.playerManager
-											.get(slot).team = 2;
-								}
-							}
-							con.currectRoom.playerManager
-								.get(slot).team = team;
-						} catch (NullPointerException e) {
-							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
-						}
-					}
-					break;
-					//self-team
-				case 1:
-					if (args.length < 1) return false;
-					// Never got exceptions...
-					con.player.team = Integer.parseInt(args[0]) - 1;
+			if (con == null || con.player == null || con.currectRoom == null || args == null) {
+				return false;
+			}
 
+			PlayerManager playerGroup = con.currectRoom.playerManager;
+			int maxTeams = Math.max(1, Rukkit.getConfig().maxTeams);
+			try {
+				switch (type) {
+					// Change another player's ally team.
+					case 0:
+						if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 2) {
+							return false;
+						}
+						int slot = Integer.parseInt(args[0]) - 1;
+						NetworkPlayer targetPlayer = playerGroup.get(slot);
+						if (slot < 0 || slot >= playerGroup.getMaxPlayer()
+								|| targetPlayer == null || targetPlayer.isEmpty) {
+							con.sendServerMessage(LangUtil.getString("chat.playerEmpty"));
+							return false;
+						}
+						Integer requestedTeam = parseOneBasedTeam(args[1], targetPlayer.playerIndex, maxTeams);
+						if (requestedTeam == null || !playerGroup.setPlayerTeam(targetPlayer, requestedTeam)) {
+							con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+							return false;
+						}
+						break;
+
+					// Change own ally team.
+					case 1:
+						if (args.length < 1) return false;
+						Integer selfTeam = parseOneBasedTeam(args[0], con.player.playerIndex, maxTeams);
+						if (selfTeam == null || !playerGroup.setPlayerTeam(con.player, selfTeam)) {
+							con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+							return false;
+						}
+						break;
+					default:
+						return false;
+				}
+				playerGroup.enforceSpawnTeams();
+				syncTeamLists(con.currectRoom);
+			} catch (NumberFormatException e) {
+				con.sendServerMessage("Invalid ally team. Choose a valid team or Use Spawn.");
+			} catch (RuntimeException e) {
+				log.error("Error while changing player team:", e);
 			}
 			return false;
 		}
 	}
 
+	private static Integer parseOneBasedTeam(String value, int spawnSlot, int maxTeams) {
+		int requested = Integer.parseInt(value);
+		if (maxTeams == 2) {
+			return Math.floorMod(spawnSlot, 2);
+		}
+		if (requested == -1 || requested == 0) {
+			return Math.floorMod(spawnSlot, maxTeams);
+		}
+		int team = requested - 1;
+		return team >= 0 && team < maxTeams ? team : null;
+	}
+
+	private void syncTeamLists(NetworkRoom room) {
+		if (room == null || room.playerManager == null) return;
+		room.playerManager.enforceSpawnTeams();
+		for (RoomConnection rc : room.connectionManager.getConnectionSnapshot()) {
+			if (rc == null || rc.player == null || rc.handler == null || rc.handler.ctx == null) {
+				continue;
+			}
+			if (!rc.handler.ctx.channel().isActive()) continue;
+			try {
+				rc.updateTeamList(room.isGaming());
+			} catch (IOException | RuntimeException e) {
+				log.warn("Could not synchronize team list for player {} in room {}",
+						rc.player.name, room.roomId, e);
+			}
+		}
+	}
 	static class HelpCallback implements ChatCommandListener {
 
     @Override
@@ -486,31 +596,135 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 	}
 
+	private void syncLobbySettings(NetworkRoom room) {
+		room.playerManager.enforceSpawnTeams();
+		for (RoomConnection rc : room.connectionManager.getConnectionSnapshot()) {
+			if (rc == null || rc.player == null || rc.handler == null || rc.handler.ctx == null) {
+				continue;
+			}
+			if (!rc.handler.ctx.channel().isActive()) {
+				continue;
+			}
+
+			try {
+				rc.handler.ctx.writeAndFlush(
+						Packet.serverInfo(room.config, rc.player.isAdmin));
+			} catch (IOException | RuntimeException e) {
+					log.warn("Could not send updated lobby server info to player {} in room {}",
+							rc.player.name, room.roomId, e);
+					continue;
+			}
+
+			try {
+				rc.updateTeamList(false);
+			} catch (IOException | RuntimeException e) {
+				log.warn("Could not send updated lobby team list to player {} in room {}",
+						rc.player.name, room.roomId, e);
+			}
+		}
+	}
+
+	private static Integer parseBoundedInteger(String[] args, int min, int max) {
+		if (args == null || args.length != 1) {
+			return null;
+		}
+		try {
+			int value = Integer.parseInt(args[0].trim());
+			return value >= min && value <= max ? value : null;
+		} catch (NumberFormatException ignored) {
+			return null;
+		}
+	}
+
+	private static String formatPlayerPrefix(String playerName) {
+		String name = playerName == null ? "" : playerName;
+		if (name.length() > 10) name = name.substring(0, 10) + "..";
+		return "[" + name + "]";
+	}
+
+	private static String formatMapDisplayName(String mapName) {
+		if (mapName == null) return "";
+		String name = mapName.trim().replace('\\', '/');
+		int separator = name.lastIndexOf('/');
+		if (separator >= 0) name = name.substring(separator + 1);
+		if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".tmx")) {
+			name = name.substring(0, name.length() - 4);
+		}
+		return name.replaceFirst("^\\[[^\\]]+\\]\\s*", "");
+	}
+
+	private static String formatStartingUnits(int id) {
+		switch (id) {
+			case 1: return "Normal (1 builder)";
+			case 2: return "Small Army";
+			case 3: return "3 Engineers";
+			case 4: return "3 Engineers (No Command Center)";
+			case 100: return "Flying Fortress";
+			case 101: return "Support Hovertank";
+			case 102: return "Experimental Spider";
+			case 103: return "Modular Spider";
+			default:
+				// Keep a generic label for custom starting-unit IDs outside the confirmed vanilla set.
+				return id >= 100 ? "Custom (#" + id + ")" : "Unknown (#" + id + ")";
+		}
+	}
+
+	private static String formatIncome(float income) {
+		String value = income == (int) income
+				? Integer.toString((int) income)
+				: Float.toString(income);
+		return value + "x";
+	}
+
+	private static String formatSharedControl(boolean enabled) {
+		return enabled ? "enabled" : "disabled";
+	}
+
+	private static String formatNukes(boolean enabled) {
+		return enabled ? "enabled" : "disabled";
+	}
+
+	private static String formatFog(int fogType) {
+		switch (fogType) {
+			case 0: return "Off";
+			case 1: return "Basic";
+			case 2: return "Line of Sight";
+			default: return "Unknown";
+		}
+	}
+
+	private static String formatCredits(int credits) {
+		return "$" + credits;
+	}
+
 	class SetFogCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				RoundConfig cfg = Rukkit.getRoundConfig();
-				switch (args[0]) {
-					case "off":
-						cfg.fogType = 0;
-						break;
-					case "basic":
-						cfg.fogType = 1;
-						break;
-					case "los":
-						cfg.fogType = 2;
-						break;
-					default:
-						cfg.fogType = 2;
-				}
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .fog <off|basic|los>");
+				return false;
 			}
+
+			String value = args[0].trim();
+			int fogType;
+			if ("off".equalsIgnoreCase(value)) {
+				fogType = 0;
+			} else if ("basic".equalsIgnoreCase(value)) {
+				fogType = 1;
+			} else if ("los".equalsIgnoreCase(value)) {
+				fogType = 2;
+			} else {
+				con.sendServerMessage("Usage: .fog <off|basic|los>");
+				return false;
+			}
+
+			room.config.fogType = fogType;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Fog changed to: " + formatFog(fogType));
 			return false;
 		}
 	}
@@ -518,15 +732,22 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class StartingUnitCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				Rukkit.getRoundConfig().startingUnits = Integer.parseInt(args[0]);
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+
+			// The unmodified client uses built-in IDs 1-4 and custom IDs starting at 100.
+			// The custom-ID range is generated from each client's loaded custom unit options.
+			Integer value = parseBoundedInteger(args, 1, Integer.MAX_VALUE);
+			if (value == null || (value > 4 && value < 100)) {
+				con.sendServerMessage("Usage: .startingunits <1-4|100+>");
+				return false;
 			}
+
+			room.config.startingUnits = value;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " startingUnits changed to: " + formatStartingUnits(value));
 			return false;
 		}
 	}
@@ -559,15 +780,25 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class SharedControlCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				Rukkit.getRoundConfig().sharedControl = Boolean.parseBoolean(args[0]);
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .sharedcontrol <true|false>");
+				return false;
 			}
+
+			String value = args[0].trim();
+			if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+				con.sendServerMessage("Usage: .sharedcontrol <true|false>");
+				return false;
+			}
+
+			boolean enabled = Boolean.parseBoolean(value);
+			room.config.sharedControl = enabled;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Shared control " + formatSharedControl(enabled));
 			return false;
 		}
 	}
@@ -575,15 +806,25 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class NukeCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				Rukkit.getRoundConfig().disableNuke = !Boolean.parseBoolean(args[0]);
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .nukes <true|false>");
+				return false;
 			}
+
+			String value = args[0].trim();
+			if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+				con.sendServerMessage("Usage: .nukes <true|false>");
+				return false;
+			}
+
+			boolean nukesEnabled = Boolean.parseBoolean(value);
+			room.config.disableNuke = !nukesEnabled;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Nukes " + formatNukes(nukesEnabled));
 			return false;
 		}
 	}
@@ -591,18 +832,30 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class IncomeCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				Rukkit.getRoundConfig().income = Float.parseFloat(args[0]);
-				if (Rukkit.getRoundConfig().income > 100 || Rukkit.getRoundConfig().income < 0) {
-					Rukkit.getRoundConfig().income = 1;
-				}
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+			if (args == null || args.length != 1) {
+				con.sendServerMessage("Usage: .income <1|1.5|2|2.5|3>");
+				return false;
 			}
+
+			float income;
+			switch (args[0].trim()) {
+				case "1": income = 1.0f; break;
+				case "1.5": income = 1.5f; break;
+				case "2": income = 2.0f; break;
+				case "2.5": income = 2.5f; break;
+				case "3": income = 3.0f; break;
+				default:
+					con.sendServerMessage("Usage: .income <1|1.5|2|2.5|3>");
+					return false;
+			}
+
+			room.config.income = income;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Income multiplier changed to: " + formatIncome(income));
 			return false;
 		}
 	}
@@ -610,16 +863,38 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	class CreditsCallback implements ChatCommandListener {
 		@Override
 		public boolean onSend(RoomConnection con, String[] args) {
-			if (con.currectRoom.isGaming() || !con.player.isAdmin || args.length < 1) {
-				// Do nothing.
-			} else {
-				Rukkit.getRoundConfig().credits = Integer.parseInt(args[0]);
-				try {
-					con.currectRoom.broadcast(Packet.serverInfo(con.currectRoom.config));
-					con.handler.ctx.writeAndFlush(Packet.serverInfo(con.currectRoom.config, true));
-				} catch (IOException ignored) {}
+			if (con == null || con.player == null || con.currectRoom == null) return false;
+			NetworkRoom room = con.currectRoom;
+			if (room.isGaming() || !con.player.isAdmin) return false;
+
+			Integer value = parseBoundedInteger(args, 0, 200000);
+			if (value == null || !isSupportedCreditPreset(value)) {
+				con.sendServerMessage("Usage: .credits <0|1000|2000|4000|5000|10000|50000|100000|200000>");
+				return false;
 			}
+
+			room.config.credits = value;
+			syncLobbySettings(room);
+			room.connectionManager.broadcastServerMessage(formatPlayerPrefix(con.player.name)
+					+ " Credits changed to: " + formatCredits(value));
 			return false;
+		}
+	}
+
+	private static boolean isSupportedCreditPreset(int value) {
+		switch (value) {
+			case 0:
+			case 1000:
+			case 2000:
+			case 4000:
+			case 5000:
+			case 10000:
+			case 50000:
+			case 100000:
+			case 200000:
+				return true;
+			default:
+				return false;
 		}
 	}
 
@@ -790,7 +1065,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		}
 
 		if (con.player == admin) {
-			con.sendServerMessage("You are already in control of this server.");
+			con.sendServerMessage("You are already in control of this server");
 			return false;
 		}
 
@@ -855,9 +1130,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 	}
 
 	private void broadcastAfkStart(NetworkRoom room, AfkSession session) {
-		String requesterName = session.requester.name == null ? "" : session.requester.name;
-		if (requesterName.length() > 10) requesterName = requesterName.substring(0, 10) + "..";
-		String msg = "[" + requesterName + "] AFK timer started, '"
+		String msg = formatPlayerPrefix(session.requester.name) + " AFK timer started, '"
 				+ session.admin.name + "' has " + session.remainingSeconds
 				+ " seconds to send any chat message";
 		room.connectionManager.broadcastServerMessage(msg);
@@ -893,7 +1166,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 				requester.updateServerInfo();
 				String msg = Rukkit.getConfig().notification(
 						"rukkit.afk.transferred",
-						"'{adminName}' is AFK, control switched to: '{newAdminName}'",
+						"'{adminName}' is afk, control switched to: '{newAdminName}'",
 						"adminName", admin.name,
 						"newAdminName", requester.name);
 				room.connectionManager.broadcastServerMessage(msg);
@@ -976,6 +1249,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		mgr.registerCommand(new ChatCommand("cmaps", LangUtil.getString("chat.cmaps"), 1, new CustomMapsCallback(0), this));
 		mgr.registerCommand(new ChatCommand("cmap", LangUtil.getString("chat.cmap"), 1, new CustomMapsCallback(1), this, true));
 		mgr.registerCommand(new ChatCommand("kick", LangUtil.getString("chat.kick"), 1, new KickCallBack(), this, true));
+		mgr.registerCommand(new ChatCommand("addai", "AIs disabled on this server", 0, new AddAiDisabledCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("team", LangUtil.getString("chat.team"), 2, new TeamCallback(0), this, true));
 		mgr.registerCommand(new ChatCommand("self_team", LangUtil.getString("chat.self_team"), 1, new TeamCallback(1), this));
 		mgr.registerCommand(new ChatCommand("move", LangUtil.getString("chat.move"), 3, new MoveCallback(0), this, true));
@@ -986,6 +1260,7 @@ public class CommandPlugin extends InternalRukkitPlugin implements ChatCommandLi
 		mgr.registerCommand(new ChatCommand("startingunits", LangUtil.getString("chat.startingunits"), 1, new StartingUnitCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("income", LangUtil.getString("chat.income"), 1, new IncomeCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("share", LangUtil.getString("chat.share"), 1, new ShareCallback(), this));
+		mgr.registerCommand(new ChatCommand("sharedcontrol", "Set lobby shared control (true/false)", 1, new SharedControlCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("credits", LangUtil.getString("chat.credits"), 1, new CreditsCallback(), this, true));
 		mgr.registerCommand(new ChatCommand("start", LangUtil.getString("chat.start"), 1, new StartCallback(), this, true));
         mgr.registerCommand(new ChatCommand("sync", LangUtil.getString("chat.sync"), 0, new SyncCallback(), this, true));

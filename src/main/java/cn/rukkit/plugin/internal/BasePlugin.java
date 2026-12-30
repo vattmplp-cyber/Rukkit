@@ -18,12 +18,6 @@ public class BasePlugin extends InternalRukkitPlugin implements EventListener {
     @EventHandler
     public void onPlayerJoinTip(PlayerJoinEvent event) {
         NetworkRoom room = event.getPlayer().getRoom();
-        room.connectionManager.broadcastServerMessage(Rukkit.getConfig().notification(
-                "rukkit.playerJoin", LangUtil.getString("rukkit.playerJoin"),
-                "playerName", event.getPlayer().name,
-                "serverName", Rukkit.getConfig().serverUser,
-                "serverPort", Rukkit.getConfig().serverPort,
-                "roomId", room.roomId));
         LoggerFactory.getLogger("Room #" + room.roomId).info("Player {} joined!", event.getPlayer().name);
     }
 

@@ -203,6 +203,7 @@ public class RoomConnection {
 	 * @throws IOException
 	 */
 	public void updateTeamList(boolean simpleMode) throws IOException {
+		currectRoom.playerManager.enforceSpawnTeams();
 		GameOutputStream o = new GameOutputStream();
 		//log.d("Sending teamlist...");
 		o.writeInt(player.playerIndex);

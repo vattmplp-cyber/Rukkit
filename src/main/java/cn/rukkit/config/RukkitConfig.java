@@ -16,8 +16,8 @@ import java.util.Map;
 public class RukkitConfig extends BaseConfig
 {
 	public String serverUser = "RUKKIT";
-	public String welcomeMsg = "Welcome to Rukkit server, {playerName}!";
-	public String serverMotd = "My Rukkit server";
+	public String welcomeMsg = "Welcome {playerName} to: {serverName}\n{serverMotd}";
+	public String serverMotd = "Auto Server - Autostart when 4+ players join";
 	public int serverPort = 5123;
 	public int maxPlayer = 10;
 	public int maxRoom = 5;
@@ -105,6 +105,7 @@ public class RukkitConfig extends BaseConfig
 		m.put("startingunits", false);
 		m.put("income", false);
 		m.put("share", true);
+		m.put("sharedcontrol", false);
 		m.put("credits", false);
 		m.put("start", false);
 		m.put("sync", false);
@@ -136,10 +137,11 @@ public class RukkitConfig extends BaseConfig
 		m.put("qc", true);
 		m.put("state", false);
 		m.put("version", false);
-		m.put("cmaps", false);
-		m.put("kick", false);
-		m.put("startingunits", false);
-		m.put("income", false);
+		m.put("cmaps", true);
+		m.put("kick", true);
+		m.put("startingunits", true);
+		m.put("income", true);
+		m.put("sharedcontrol", true);
 		m.put("share", false);
 		return m;
 	}
@@ -166,6 +168,9 @@ public class RukkitConfig extends BaseConfig
 		for (java.util.Map.Entry<String, Boolean> e : defaultAdminPermissions().entrySet()) {
 			adminPermissions.putIfAbsent(e.getKey(), e.getValue());
 		}
+		// Custom-map listing is read-only and available to regular players too.
+		// Correct the old false admin default in already-existing configuration maps.
+		adminPermissions.put("cmaps", true);
 		if (allowedIncomeValues == null || allowedIncomeValues.isEmpty()) {
 			allowedIncomeValues = new java.util.ArrayList<>(java.util.Arrays.asList(1.0f, 2.0f, 2.5f, 3.0f));
 		}
@@ -187,6 +192,15 @@ public class RukkitConfig extends BaseConfig
 		if (officialMapMinPlayers < 1) officialMapMinPlayers = 4;
 		if (officialMapMaxPlayers < officialMapMinPlayers) officialMapMaxPlayers = officialMapMinPlayers;
 		if (officialMapMaxPlayers > maxPlayer) officialMapMaxPlayers = maxPlayer;
+		// Migrate only the previous built-in/example welcome strings; preserve operator custom text.
+		if ("Welcome to Rukkit server, {playerName}!".equals(welcomeMsg)
+				|| "Welcome to Auto Server, {playerName}!".equals(welcomeMsg)) {
+			welcomeMsg = "Welcome {playerName} to: {serverName}\n{serverMotd}";
+		}
+		if ("My Rukkit server".equals(serverMotd)
+				|| "Auto Server 4+ [CA-MB]".equals(serverMotd)) {
+			serverMotd = "Auto Server - Autostart when 4+ players join";
+		}
 		if (notifications == null) notifications = new LinkedHashMap<>();
 		setNotificationDefault("rukkit.playerJoin", "Player {playerName} joined the server!");
 		setNotificationDefault("rukkit.playerLeft", "Player {playerName} left the server({reason})!");
@@ -195,10 +209,13 @@ public class RukkitConfig extends BaseConfig
 		setNotificationDefault("rukkit.gameFull", "Game is full!");
 		setNotificationDefault("rukkit.gameStarted", "Started game on server: {serverName}");
 		setNotificationDefault("rukkit.gameStarting", "Game Starting {seconds}...");
-		setNotificationDefault("rukkit.afk.start", "AFK timer started.\n'{adminName}' has {seconds} seconds to send any chat message");
+		setNotificationDefault("rukkit.afk.start", "[{requesterName}] AFK timer started, '{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.warning", "'{adminName}' has {seconds} seconds to send any chat message");
 		setNotificationDefault("rukkit.afk.cancelled", "AFK Countdown stopped");
-		setNotificationDefault("rukkit.afk.transferred", "'{adminName}' is AFK, control switched to: '{newAdminName}'");
+		setNotificationDefault("rukkit.afk.transferred", "'{adminName}' is afk, control switched to: '{newAdminName}'");
+		if ("'{adminName}' is AFK, control switched to: '{newAdminName}'".equals(notifications.get("rukkit.afk.transferred"))) {
+			notifications.put("rukkit.afk.transferred", "'{adminName}' is afk, control switched to: '{newAdminName}'");
+		}
 		if (notifications.get("rukkit.afk.start") != null && notifications.get("rukkit.afk.start").contains("perform an admin action")) {
 			notifications.put("rukkit.afk.start", "AFK timer started.\n'{adminName}' has {seconds} seconds to send any chat message");
 		}
